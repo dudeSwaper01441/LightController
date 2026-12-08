@@ -783,6 +783,7 @@
 
     .top-audio { display: flex; align-items: center; gap: 7px; flex: 0 1 auto; min-width: 0; }
     .top-audio-toggle { white-space: nowrap; min-height: 28px; padding: 4px 9px; font-size: 11.5px; }
+    .audio-pause-hint { font-size: 10px; line-height: 1.1; color: var(--amber); white-space: nowrap; }
     .top-meters { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
     .top-meter { display: inline-flex; align-items: center; gap: 3px; }
     .top-meter-label { font-size: 9px; font-weight: 700; color: var(--muted); width: 8px; }
@@ -1224,7 +1225,7 @@
     .scene-id { font-size: 10px; font-family: ui-monospace, monospace; color: var(--muted); }
 
     /* Desk tab */
-    #deskCard { display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap); overflow: hidden; }
+    #deskCard { display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap); overflow: hidden; container-type: inline-size; }
     .desk-header {
       flex: 0 0 auto;
       display: flex;
@@ -1254,6 +1255,14 @@
       border: 1px solid var(--border);
       border-radius: var(--radius);
       align-items: stretch;
+    }
+    /* Match the fullscreen fader page: 8x2 as soon as 16 columns stop
+       fitting the Desk panel, independent of the window width. */
+    @container (max-width: 1099px) {
+      .desk-panel .faders-grid {
+        grid-template-columns: repeat(8, minmax(48px, 1fr));
+        grid-template-rows: repeat(2, minmax(200px, 1fr));
+      }
     }
     .desk-panel .fader-col {
       --level: 0;
@@ -1331,6 +1340,10 @@
     .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--emerald); }
     .live-pill.is-offline { color: var(--muted); background: transparent; border-color: var(--border); }
     .live-pill.is-offline .live-dot { background: #71717a; }
+    .live-pill.is-warn { color: var(--amber); background: rgba(245,158,11,0.1); border-color: rgba(245,158,11,0.35); }
+    .live-pill.is-warn .live-dot { background: var(--amber); }
+    .live-pill.is-stale { color: var(--rose); background: rgba(244,63,94,0.1); border-color: rgba(244,63,94,0.35); }
+    .live-pill.is-stale .live-dot { background: var(--rose); }
     .faders-exit { margin-left: auto; }
     #studioDeskHeader .muted { font-size: 12px; font-weight: 500; }
 
@@ -1691,6 +1704,7 @@
 
         <div class="top-audio">
           <button id="btnAudioToggle" class="primary top-audio-toggle" onclick="toggleAudio()" title="Toggle audio-reactive output">Audio Reactive: ON</button>
+          <span id="audioPauseHint" class="audio-pause-hint" hidden>Paused by blackout</span>
           <div id="topMeters" class="top-meters" aria-hidden="true">
             <span class="top-meter" title="Bass"><span class="top-meter-label">B</span><span class="mini-track"><span id="miniBass" class="mini-fill" style="background:var(--rose);"></span></span></span>
             <span class="top-meter" title="Mid"><span class="top-meter-label">M</span><span class="mini-track"><span id="miniMid" class="mini-fill" style="background:var(--emerald);"></span></span></span>
@@ -1994,7 +2008,7 @@
         <div id="studioDeskHeader" class="desk-header">
           <div>
             <h2>Simple Desk <span class="muted">Universe <span id="deskUniv">1</span></span></h2>
-            <p class="muted">Live 30 FPS telemetry. Drag any fader to override; double-click a channel label to reset it.</p>
+            <p id="deskTelemetryText" class="muted">Live telemetry. Drag any fader to override; double-click a channel label to reset it.</p>
           </div>
           <div class="desk-controls">
             <span id="deskUnivBtns" class="segmented" role="group" aria-label="Desk universe">
@@ -2250,6 +2264,9 @@
     let reconnectTimer = null;
     let connectStartedAt = 0;
     let lastTelemetryAt = 0;
+    let telemetrySamples = [];
+    let telemetryRateHz = 0;
+    let telemetryUiAt = 0;
     let currentUniverse = 1;
     let bankOffset = 0;
     let selectedFixtureId = null;
@@ -2537,10 +2554,68 @@
 
     const uiStatus = { py: false, qlc: false, audioText: "", telemetryText: "Waiting" };
 
+    function noteTelemetrySample(now) {
+      lastTelemetryAt = now;
+      telemetrySamples.push(now);
+      const cutoff = now - 2000;
+      while (telemetrySamples.length && telemetrySamples[0] < cutoff) telemetrySamples.shift();
+      const span = telemetrySamples.length > 1
+        ? (telemetrySamples[telemetrySamples.length - 1] - telemetrySamples[0]) / 1000
+        : 0;
+      telemetryRateHz = span > 0.25 ? (telemetrySamples.length - 1) / span : 0;
+      if (now - telemetryUiAt >= 250) {
+        telemetryUiAt = now;
+        updateTelemetryRateUi(now);
+      }
+    }
+
+    function updateTelemetryRateUi(now = performance.now()) {
+      const connected = liveConnected;
+      const stale = connected && lastTelemetryAt > 0 && (now - lastTelemetryAt) > 1000;
+      const rate = connected && !stale ? telemetryRateHz : 0;
+      const rateText = rate > 0 ? `${Math.round(rate)} FPS` : "";
+      const pill = document.getElementById("livePill");
+      if (pill) {
+        pill.classList.toggle("is-offline", !connected);
+        pill.classList.toggle("is-warn", connected && !stale && rate > 0 && rate < 20);
+        pill.classList.toggle("is-stale", stale);
+        const label = pill.querySelector(".live-state");
+        if (label) label.textContent = !connected ? "OFFLINE" : stale ? "NO DATA" : "LIVE";
+        const fps = pill.querySelector(".live-fps");
+        if (fps) fps.textContent = !connected ? "" : stale ? "0 FPS" : (rateText || "…");
+      }
+      const deskText = document.getElementById("deskTelemetryText");
+      if (deskText) {
+        if (!connected) {
+          deskText.textContent = "Offline. Reconnecting…";
+        } else if (stale) {
+          deskText.textContent = "No telemetry for 1 s. Drag any fader to override; double-click a channel label to reset it.";
+        } else {
+          deskText.textContent = `Live ${rateText || "…"} telemetry. Drag any fader to override; double-click a channel label to reset it.`;
+        }
+      }
+      uiStatus.telemetryText = !connected
+        ? "Offline"
+        : stale
+          ? "No telemetry for 1 s"
+          : (rate > 0 ? `Live · ${Math.round(rate)} Hz measured` : "Waiting for telemetry");
+      if (activeTab === "settings") refreshSettingsDetails();
+    }
+
+    function setAudioPauseHint(paused) {
+      const el = document.getElementById("audioPauseHint");
+      if (el) el.hidden = !paused;
+    }
+
     function setConnectionUi(connected) {
       liveConnected = connected;
       uiStatus.py = !!connected;
-      if (!connected) uiStatus.telemetryText = "Waiting";
+      if (!connected) {
+        uiStatus.telemetryText = "Offline";
+        telemetrySamples = [];
+        telemetryRateHz = 0;
+        telemetryUiAt = 0;
+      }
       if (connected) {
         linkDown = false;
         reconnectDelay = 500;
@@ -2570,9 +2645,15 @@
         }
       }
       setLivePill(connected);
+      const audioBtn = document.getElementById("btnAudioToggle");
+      if (audioBtn) audioBtn.disabled = !connected;
+      document.querySelectorAll(".top-blackout button").forEach((btn) => {
+        btn.disabled = !connected;
+      });
       const banner = document.getElementById("offlineBanner");
       if (banner) banner.hidden = connected;
       document.body.classList.toggle("is-offline", !connected);
+      updateTelemetryRateUi();
       refreshSettingsDetails();
     }
 
@@ -2602,6 +2683,9 @@
 
       socket.onopen = () => {
         if (ws !== socket) return;
+        telemetrySamples = [];
+        telemetryRateHz = 0;
+        telemetryUiAt = 0;
         lastTelemetryAt = performance.now();
         setConnectionUi(true);
       };
@@ -2617,7 +2701,7 @@
         if (ws !== socket) return;
         const msg = JSON.parse(ev.data);
         if (msg.type === "telemetry") {
-          lastTelemetryAt = performance.now();
+          noteTelemetrySample(performance.now());
           if (!liveConnected) setConnectionUi(true);
         }
         if (msg.type === "config_upload_result") {
@@ -2629,6 +2713,9 @@
         } else if (msg.type === "snapshot") {
           const wasAudioEnabled = !!state.audio_enabled;
           state = { ...state, ...msg };
+          if (typeof msg.audio_paused_by_blackout === "boolean") {
+            setAudioPauseHint(msg.audio_paused_by_blackout);
+          }
           if (!!state.audio_enabled !== wasAudioEnabled) {
             setAudioEnabled(state.audio_enabled, wasAudioEnabled, false);
           }
@@ -2679,7 +2766,10 @@
             perfStats.telLast = now;
           }
           updateBadge("qlcBadge", msg.qlc_connected, "QLC+ 5");
-          uiStatus.telemetryText = "Live · 30 Hz nominal";
+          if (typeof msg.audio_paused_by_blackout === "boolean") {
+            state.audio_paused_by_blackout = msg.audio_paused_by_blackout;
+            setAudioPauseHint(msg.audio_paused_by_blackout);
+          }
           uiStatus.audioText = msg.audio_error
             ? `Audio Error: ${msg.audio_error}`
             : `Audio Loopback: ${msg.audio_device}`;
@@ -2712,6 +2802,7 @@
     setInterval(() => {
       if (!ws) return;
       const now = performance.now();
+      if (liveConnected) updateTelemetryRateUi(now);
       if (ws.readyState === WebSocket.OPEN && now - lastTelemetryAt > 2000) {
         const dead = ws;
         ws = null;
@@ -2725,7 +2816,7 @@
         setConnectionUi(false);
         scheduleReconnect();
       }
-    }, 1000);
+    }, 500);
 
     function sendMsg(obj) {
       if (!liveConnected) return;
@@ -2849,6 +2940,10 @@
     function setAudioEnabled(enabled, wasEnabled, local) {
       const isEnabled = !!enabled;
       state.audio_enabled = isEnabled;
+      if (isEnabled) {
+        state.audio_paused_by_blackout = false;
+        setAudioPauseHint(false);
+      }
       if (isEnabled && !wasEnabled) {
         // Deliver any final fader value before the server clears the overrides
         // the engine is about to drive; on a remote toggle, drop stale sends.
@@ -2861,6 +2956,7 @@
     }
 
     function toggleAudio() {
+      if (!liveConnected) return;
       const wasEnabled = !!state.audio_enabled;
       setAudioEnabled(!wasEnabled, wasEnabled, true);
       sendMsg({ type: "update_audio_config", audio_enabled: state.audio_enabled });
@@ -4519,17 +4615,27 @@
       queueFaderSend(globalCh, v, immediate);
     }
 
+    function noteBlackoutPause() {
+      if (!liveConnected) return false;
+      state.audio_paused_by_blackout = true;
+      setAudioPauseHint(true);
+      return true;
+    }
+
     function triggerBlackout() {
+      if (!noteBlackoutPause()) return;
       sendMsg({ type: "blackout", universe: currentUniverse });
     }
 
     function triggerBlackoutUniverse(universe) {
+      if (!noteBlackoutPause()) return;
       sendMsg({ type: "blackout", universe: universe });
     }
 
     // The existing blackout action is per-universe; "all" fires it for every
     // universe the rig uses (protocol unchanged).
     function triggerBlackoutAll() {
+      if (!noteBlackoutPause()) return;
       const universes = new Set([1, 2]);
       for (const fx of state.fixtures || []) {
         const u = Number(fx.universe);

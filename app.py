@@ -752,6 +752,8 @@ class RigState:
         self.qlc_connected: bool = False
         self.audio_device_name: str = "Initializing..."
         self.audio_error: str | None = None
+        # True only when the last audio OFF transition came from a blackout.
+        self.audio_paused_by_blackout: bool = False
 
         self.apply_config_dict(self.config, initial=True)
 
@@ -795,6 +797,8 @@ class RigState:
     def set_audio_enabled(self, enabled: bool) -> None:
         """Single OFF->ON transition point: release only engine-driven channels."""
         enabled = bool(enabled)
+        if enabled:
+            self.audio_paused_by_blackout = False
         if enabled and not self.audio_enabled:
             self.release_engine_manual_channels()
         self.audio_enabled = enabled
@@ -1785,6 +1789,36 @@ def audio_capture_thread(stop_event: threading.Event) -> None:
             time.sleep(1.0)
 
 
+FIXTURE_CHANNEL_WIDTHS = {"RGB": 3, "DRGBW": 5, "MOVING": 7}
+
+
+def fixture_channel_width(mode: str) -> int:
+    return FIXTURE_CHANNEL_WIDTHS.get(str(mode).upper(), 5)
+
+
+def blackout_channel_count(
+    universe: int,
+    fixtures: list[dict[str, Any]],
+    minimum: int = 64,
+) -> int:
+    """Highest channel used by fixtures in one universe, at least 64.
+
+    The configured ``blackout_channels`` value is a floor, not a cap: a wash
+    starting at channel 63 must also zero 64..67.
+    """
+    highest = 0
+    for fx in fixtures:
+        try:
+            if int(fx.get("universe", 1)) != int(universe):
+                continue
+            start = int(fx.get("start_addr", 1))
+        except (TypeError, ValueError):
+            continue
+        width = fixture_channel_width(fx.get("mode", "DRGBW"))
+        highest = max(highest, start + width - 1)
+    return min(512, max(64, int(minimum), highest))
+
+
 def compute_fixture_channels(fx: dict[str, Any], index: int, phase: float) -> list[tuple[int, int]]:
     offset = (int(fx["universe"]) - 1) * 512
     base = offset + int(fx["start_addr"])
@@ -1909,6 +1943,7 @@ async def telemetry_loop() -> None:
             "type": "telemetry",
             "qlc_connected": state.qlc_connected,
             "audio_enabled": state.audio_enabled,
+            "audio_paused_by_blackout": state.audio_paused_by_blackout,
             "audio_device": state.audio_device_name,
             "audio_error": state.audio_error,
             "config_version": state.config_version,
@@ -1934,6 +1969,7 @@ def get_full_snapshot() -> dict[str, Any]:
         "config_source": state.config_source,
         "config_error": state.config_error,
         "audio_enabled": state.audio_enabled,
+        "audio_paused_by_blackout": state.audio_paused_by_blackout,
         "audio_mode": state.audio_mode,
         "beat_sensitivity": state.beat_sensitivity,
         "attack_rate": state.attack_rate,
@@ -2007,8 +2043,23 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="QLC+ 5 Stage Visualizer & DMX Studio", lifespan=lifespan)
 
 
+def static_file_path(name: str) -> Path | None:
+    """Look up a static file in static/ first, then the project root."""
+    for base in (STATIC_DIR, BASE_DIR):
+        candidate = base / name
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def dashboard_index_path() -> Path | None:
+    return static_file_path("index.html")
+
+
 def service_worker_build_id() -> str:
-    index = STATIC_DIR / "index.html"
+    index = dashboard_index_path()
+    if index is None:
+        return "dev"
     try:
         st = index.stat()
         return f"{st.st_mtime_ns}-{st.st_size}"
@@ -2018,8 +2069,8 @@ def service_worker_build_id() -> str:
 
 @app.get("/sw.js")
 async def serve_service_worker():
-    sw_path = STATIC_DIR / "sw.js"
-    if not sw_path.exists():
+    sw_path = static_file_path("sw.js")
+    if sw_path is None:
         return Response("/* sw.js missing */", status_code=404, media_type="application/javascript")
     try:
         content = sw_path.read_text(encoding="utf-8").replace("__BUILD_ID__", service_worker_build_id())
@@ -2037,12 +2088,9 @@ async def serve_service_worker():
 
 @app.get("/")
 async def serve_dashboard():
-    static_index = STATIC_DIR / "index.html"
-    if static_index.exists():
-        return FileResponse(static_index)
-    root_index = BASE_DIR / "index.html"
-    if root_index.exists():
-        return FileResponse(root_index)
+    index = dashboard_index_path()
+    if index is not None:
+        return FileResponse(index)
     return JSONResponse({"error": "index.html not found in static/ or root directory"}, status_code=404)
 
 
@@ -2097,8 +2145,13 @@ async def api_set_channels(payload: ChannelPayload):
 
 @app.post("/api/blackout/{universe}")
 async def api_blackout(universe: int):
+    state.audio_paused_by_blackout = True
     state.set_audio_enabled(False)
-    count = int(state.config["qlc"].get("blackout_channels", 64))
+    count = blackout_channel_count(
+        universe,
+        state.fixtures,
+        int(state.config["qlc"].get("blackout_channels", 64)),
+    )
     offset = (max(1, min(4, universe)) - 1) * 512
     zeros = [(offset + i + 1, 0) for i in range(count)]
     async with qlc.frame_lock:
@@ -2161,9 +2214,14 @@ async def dashboard_ws(ws: WebSocket):
                     state.set_manual_channel(ch, val)
 
             elif mtype == "blackout":
+                state.audio_paused_by_blackout = True
                 state.set_audio_enabled(False)
                 univ = int(msg.get("universe", 1))
-                count = int(state.config["qlc"].get("blackout_channels", 64))
+                count = blackout_channel_count(
+                    univ,
+                    state.fixtures,
+                    int(state.config["qlc"].get("blackout_channels", 64)),
+                )
                 offset = (univ - 1) * 512
                 zeros = [(offset + i + 1, 0) for i in range(count)]
                 async with qlc.frame_lock:

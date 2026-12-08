@@ -1,0 +1,92 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8000,
+    "open_browser": true
+  },
+  "qlc": {
+    "ws_url": "ws://127.0.0.1:9999/qlcplusWS",
+    "reconnect_interval_sec": 2.0,
+    "blackout_channels": 64
+  },
+  "audio": {
+    "sample_rate": 48000,
+    "block_size": 1024,
+    "noise_gate": 0.004,
+    "attack_rate": 0.26,
+    "silence_hold_sec": 1.5,
+    "bands": {
+      "bass_hz": [
+        25,
+        150
+      ],
+      "mid_hz": [
+        150,
+        2000
+      ],
+      "high_hz": [
+        2000,
+        12000
+      ]
+    }
+  },
+  "lighting": {
+    "audio_enabled": true,
+    "audio_mode": "full",
+    "min_brightness": 0.3,
+    "max_brightness": 0.72,
+    "kick_boost": 0.35,
+    "beat_sensitivity": 1.55,
+    "decay": 0.88,
+    "white_channel_max": 0,
+    "color_floor": {
+      "r": 0.45,
+      "g": 0.35,
+      "b": 0.45
+    },
+    "moving_head": {
+      "pan_range": 75,
+      "tilt_range": 52,
+      "sweep_speed": 1.2
+    },
+    "beam_spread": 68
+  },
+  "fixtures": [
+    {
+      "id": "fx_1",
+      "label": "Beam L",
+      "universe": 1,
+      "start_addr": 1,
+      "mode": "MOVING",
+      "x": 0.18,
+      "audio_sync": true
+    },
+    {
+      "id": "fx_2",
+      "label": "Wash L",
+      "universe": 1,
+      "start_addr": 8,
+      "mode": "DRGBW",
+      "x": 0.39,
+      "audio_sync": true
+    },
+    {
+      "id": "fx_3",
+      "label": "Wash R",
+      "universe": 2,
+      "start_addr": 1,
+      "mode": "DRGBW",
+      "x": 0.61,
+      "audio_sync": true
+    },
+    {
+      "id": "fx_4",
+      "label": "Beam R",
+      "universe": 2,
+      "start_addr": 6,
+      "mode": "MOVING",
+      "x": 0.82,
+      "audio_sync": true
+    }
+  ]
+}

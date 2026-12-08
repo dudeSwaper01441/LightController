@@ -1,0 +1,152 @@
+{
+  "2 Wash + 2 Moving Heads": {
+    "audio_mode": "full",
+    "beat_sensitivity": 1.45,
+    "decay": 0.8,
+    "beam_spread": 68,
+    "fixtures": [
+      {
+        "id": "fx_1",
+        "label": "Beam L",
+        "universe": 1,
+        "start_addr": 1,
+        "mode": "MOVING",
+        "x": 0.18,
+        "audio_sync": true
+      },
+      {
+        "id": "fx_2",
+        "label": "Wash L",
+        "universe": 1,
+        "start_addr": 8,
+        "mode": "DRGBW",
+        "x": 0.39,
+        "audio_sync": true
+      },
+      {
+        "id": "fx_3",
+        "label": "Wash R",
+        "universe": 2,
+        "start_addr": 1,
+        "mode": "DRGBW",
+        "x": 0.61,
+        "audio_sync": true
+      },
+      {
+        "id": "fx_4",
+        "label": "Beam R",
+        "universe": 2,
+        "start_addr": 6,
+        "mode": "MOVING",
+        "x": 0.82,
+        "audio_sync": true
+      }
+    ]
+  },
+  "4-Wash Standard Rig": {
+    "audio_mode": "full",
+    "beat_sensitivity": 1.45,
+    "decay": 0.8,
+    "beam_spread": 74,
+    "fixtures": [
+      {
+        "id": "fx_w1",
+        "label": "Wash L1",
+        "universe": 1,
+        "start_addr": 1,
+        "mode": "DRGBW",
+        "x": 0.2,
+        "audio_sync": true
+      },
+      {
+        "id": "fx_w2",
+        "label": "Wash L2",
+        "universe": 1,
+        "start_addr": 6,
+        "mode": "DRGBW",
+        "x": 0.4,
+        "audio_sync": true
+      },
+      {
+        "id": "fx_w3",
+        "label": "Wash R1",
+        "universe": 2,
+        "start_addr": 1,
+        "mode": "DRGBW",
+        "x": 0.6,
+        "audio_sync": true
+      },
+      {
+        "id": "fx_w4",
+        "label": "Wash R2",
+        "universe": 2,
+        "start_addr": 6,
+        "mode": "DRGBW",
+        "x": 0.8,
+        "audio_sync": true
+      }
+    ]
+  },
+  "Hybrid 6-Light Arena": {
+    "audio_mode": "full",
+    "beat_sensitivity": 1.4,
+    "decay": 0.82,
+    "beam_spread": 65,
+    "fixtures": [
+      {
+        "id": "fx_h1",
+        "label": "Spot 1",
+        "universe": 1,
+        "start_addr": 1,
+        "mode": "MOVING",
+        "x": 0.12,
+        "audio_sync": true
+      },
+      {
+        "id": "fx_h2",
+        "label": "Par 1",
+        "universe": 1,
+        "start_addr": 8,
+        "mode": "DRGBW",
+        "x": 0.28,
+        "audio_sync": true
+      },
+      {
+        "id": "fx_h3",
+        "label": "Par 2",
+        "universe": 1,
+        "start_addr": 13,
+        "mode": "DRGBW",
+        "x": 0.43,
+        "audio_sync": true
+      },
+      {
+        "id": "fx_h4",
+        "label": "Par 3",
+        "universe": 2,
+        "start_addr": 1,
+        "mode": "DRGBW",
+        "x": 0.57,
+        "audio_sync": true
+      },
+      {
+        "id": "fx_h5",
+        "label": "Par 4",
+        "universe": 2,
+        "start_addr": 6,
+        "mode": "DRGBW",
+        "x": 0.72,
+        "audio_sync": true
+      },
+      {
+        "id": "fx_h6",
+        "label": "Spot 2",
+        "universe": 2,
+        "start_addr": 11,
+        "mode": "MOVING",
+        "x": 0.88,
+        "audio_sync": true
+      }
+    ]
+  }
+}
